@@ -41,6 +41,27 @@ for three or more tasks, because the offsets have to be chosen together.
 `examples/pairwise_trap.csv` shows this: tasks (C, T) = (1, 2), (1, 4),
 (1, 6) fit pairwise and use only 92% of a core, but they cannot share one.
 
+## How this fits the team's model and earlier work
+
+- **Team decisions (class meetings 11/30, 12/2, 12/7, 12/9):** periods are
+  fixed, tasks are never interrupted, each task stays on one core so only its
+  start time has to be chosen, levels split the cores, linked tasks are left
+  out for now, and runtimes stay different (the 1 ms idea is supported too,
+  see the 400-task tables). All of these match this code.
+- **Pair rule vs. class discussion:** for runtimes of 1 the rule reduces to
+  "collision iff `s_A - s_B` is a multiple of `gcd(T_A, T_B)`", which is the
+  start-time test discussed on 12/9. Coprime periods (`gcd = 1`) can never
+  share a core, as said in class. But periods that are not multiples of each
+  other *can* share a core when `C_A + C_B <= gcd`: periods 4 and 6 with
+  runtimes 1 and 1 fit (`gcd = 2`).
+- **Earlier work:** Korst, Aarts, Lenstra and Wessels, *Periodic
+  multiprocessor scheduling* (Eindhoven University of Technology, Memorandum
+  COSOR 90-49, 1990) study this exact setting: strictly periodic,
+  non-preemptive executions with free start times, minimise processors. Their
+  Theorem 2 is the pair condition `gcd(p_i, p_j) >= e_i + e_j`, and they show
+  the problem is NP-complete in the strong sense, which is why a heuristic
+  plus a lower bound is the right tool for large inputs.
+
 ## Algorithm
 
 ```
@@ -154,8 +175,10 @@ python3 taskplace.py examples/car13.csv --json      # same, as JSON (for plots)
 python3 taskplace.py file.csv --order util          # sort by utilization instead
 python3 taskplace.py file.csv --fit best            # best-fit instead of first-fit
 python3 gen.py -n 50 --seed 3 --levels high,mid,low > my.csv
+python3 gen.py --car --seed 2 > car.csv             # 400 car-like tasks, 3 levels
 python3 -m unittest discover -s tests -v
 python3 bench.py                                    # about 1-2 minutes
+python3 bench.py car400                             # 400-task tables, about 7 minutes
 ```
 
 The exit code is 1 if the simulation check finds a problem.
@@ -190,6 +213,50 @@ input needs 6 cores.
 | `gcd_clash.csv` (periods 4 and 6, runtimes 2 and 2) | 2 | 2 |
 | `pairwise_trap.csv` | 2 | 1 (optimum is 2; the bound is not tight here) |
 | `random50.csv` | 10 | 10 |
+| `car400.csv` (400 tasks, 3 levels) | 56 | 55 |
+
+### 400 car-like tasks
+
+`gen.py --car` makes 400 tasks in three levels: 120 high (brake, ABS,
+steering, airbag, radar, camera, ... with periods 5/10/20 ms), 140 mid
+(engine, lane keeping, cruise, ... 10/15/20/30/40 ms) and 140 low (media,
+navigation, climate, ... 20/30/40 ms), runtimes up to 20-25% of the period.
+Periods stay at or below 40 ms, the scale discussed in class.
+`examples/car400.csv` is seed 1.
+
+| seed | cores | lower bound | gap | time (s) | searches cut off | check |
+|---|---|---|---|---|---|---|
+| 1 | 56 | 55 | 1 | 9.9 | 79 | ok |
+| 2 | 56 | 55 | 1 | 7.1 | 51 | ok |
+| 3 | 56 | 54 | 2 | 12.7 | 114 | ok |
+| 4 | 55 | 55 | 0 | 8.2 | 68 | ok |
+| 5 | 56 | 55 | 1 | 8.5 | 59 | ok |
+| 6 | 55 | 55 | 0 | 9.1 | 47 | ok |
+| 7 | 57 | 56 | 1 | 9.5 | 83 | ok |
+| 8 | 56 | 56 | 0 | 10.3 | 83 | ok |
+| 9 | 56 | 55 | 1 | 9.2 | 54 | ok |
+| 10 | 55 | 55 | 0 | 8.9 | 58 | ok |
+
+Same 10 sets with every runtime set to 1 ms (the simplification floated on 12/9):
+
+| seed | cores | lower bound | gap | time (s) | searches cut off | check |
+|---|---|---|---|---|---|---|
+| 1 | 28 | 28 | 0 | 46.3 | 125 | ok |
+| 2 | 28 | 27 | 1 | 35.7 | 123 | ok |
+| 3 | 28 | 27 | 1 | 40.7 | 129 | ok |
+| 4 | 29 | 28 | 1 | 29.7 | 158 | ok |
+| 5 | 29 | 28 | 1 | 21.2 | 125 | ok |
+| 6 | 28 | 27 | 1 | 33.9 | 139 | ok |
+| 7 | 30 | 29 | 1 | 40.8 | 140 | ok |
+| 8 | 29 | 27 | 2 | 27.5 | 142 | ok |
+| 9 | 29 | 29 | 0 | 27.0 | 145 | ok |
+| 10 | 29 | 28 | 1 | 34.4 | 111 | ok |
+
+Every placement passed the simulation check, and FFD is within 2 cores of
+the lower bound (at most 4% over) in all 20 sets. "Searches cut off" counts
+exact re-packs that hit the node limit and were treated as "does not fit";
+they can only cost cores, never correctness. With all runtimes at 1 ms the
+cores hold many more tasks each, so the exact search is slower.
 
 ### Random sets
 

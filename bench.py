@@ -97,5 +97,33 @@ def main():
         sys.stdout.flush()
 
 
-if __name__ == "__main__":
+if __name__ == "__main__" and len(sys.argv) == 1:
     main()
+
+
+def car400_table(seeds=range(1, 11), unit_runtime=False):
+    """FFD on the car-like 400-task profile (gen.py --car)."""
+    from gen import generate_car
+    rows = []
+    for seed in seeds:
+        raw = generate_car(seed=seed)
+        if unit_runtime:
+            raw = [dict(r, C=1) for r in raw]
+        ts = to_tasks(raw)
+        st: dict = {}
+        t0 = time.perf_counter()
+        cores = ffd(ts, stats=st)
+        secs = time.perf_counter() - t0
+        lb = lower_bound(ts)["lower_bound"]
+        ok = not check_placement(ts, cores)
+        rows.append((seed, len(cores), lb, len(cores) - lb, secs, st.get("gave_up", 0), ok))
+    return rows
+
+
+if __name__ == "__main__" and len(sys.argv) > 1 and sys.argv[1] == "car400":
+    for unit in (False, True):
+        print(f"\ncar-like 400 tasks, runtimes {'all 1 ms' if unit else 'as generated'}")
+        print("| seed | cores | lower bound | gap | time (s) | searches cut off | check |")
+        print("|---|---|---|---|---|---|---|")
+        for s, c, lb, g, t, gu, ok in car400_table(unit_runtime=unit):
+            print(f"| {s} | {c} | {lb} | {g} | {t:.1f} | {gu} | {'ok' if ok else 'FAIL'} |")
