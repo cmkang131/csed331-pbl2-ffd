@@ -27,6 +27,8 @@ A and B never overlap   <=>   C_B <= r <= g - C_A
 some offsets work       <=>   C_A + C_B <= g
 ```
 
+This is Theorem 3 of Korst et al. (1990), listed under earlier work below.
+
 Why: the gaps between the start of a job of A and the start of a job of B
 take exactly the values congruent to `s_A - s_B` modulo `g` (Bezout). So,
 seen from the nearest earlier B start, A starts `r` later and the next B
@@ -58,7 +60,10 @@ for three or more tasks, because the offsets have to be chosen together.
   multiprocessor scheduling* (Eindhoven University of Technology, Memorandum
   COSOR 90-49, 1990) study this exact setting: strictly periodic,
   non-preemptive executions with free start times, minimise processors. Their
-  Theorem 2 is the pair condition `gcd(p_i, p_j) >= e_i + e_j`, and they show
+  Theorem 3 is the exact rule above for fixed start times,
+  `e_i <= (s_j - s_i) mod g <= g - e_j` with `g = gcd(p_i, p_j)` (the same
+  rule with A and B swapped), and Theorem 2 is the existence condition
+  `gcd(p_i, p_j) >= e_i + e_j`, which follows from it. They also show
   the problem is NP-complete in the strong sense, which is why a heuristic
   plus a lower bound is the right tool for large inputs.
 
