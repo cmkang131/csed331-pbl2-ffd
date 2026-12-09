@@ -97,5 +97,32 @@ def main():
         sys.stdout.flush()
 
 
-if __name__ == "__main__":
+if __name__ == "__main__" and len(sys.argv) == 1:
     main()
+
+
+def car400_table(seeds=range(1, 11)):
+    """FFD, then FFD + emptying cores (improve), on the car-like 400-task
+    profile (gen.py --car), against the lower bound."""
+    from gen import generate_car
+    from taskplace import improve
+    rows = []
+    for seed in seeds:
+        ts = to_tasks(generate_car(seed=seed))
+        t0 = time.perf_counter()
+        cores = ffd(ts)
+        t_ffd = time.perf_counter() - t0
+        better = improve(cores)
+        t_all = time.perf_counter() - t0
+        lb = lower_bound(ts)["lower_bound"]
+        ok = not check_placement(ts, cores) and not check_placement(ts, better)
+        rows.append((seed, len(cores), len(better), lb, t_ffd, t_all, ok))
+    return rows
+
+
+if __name__ == "__main__" and len(sys.argv) > 1 and sys.argv[1] == "car400":
+    print("| seed | FFD | FFD + emptying | lower bound | optimum | FFD time (s) | total time (s) | check |")
+    print("|---|---|---|---|---|---|---|---|")
+    for s_, f, b, lb, tf, ta, ok in car400_table():
+        opt = str(lb) if b == lb else f"{lb} or {b}" if b == lb + 1 else f"{lb}..{b}"
+        print(f"| {s_} | {f} | {b} | {lb} | {opt} | {tf:.1f} | {ta:.1f} | {'ok' if ok else 'FAIL'} |")
