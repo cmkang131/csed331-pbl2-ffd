@@ -1,0 +1,4 @@
+# periods 4 and 6 share only gcd 2, so runtimes 2 + 2 can never fit on one core
+name,C,T
+a,2,4
+b,2,6

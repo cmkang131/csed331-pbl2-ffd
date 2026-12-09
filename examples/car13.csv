@@ -1,0 +1,15 @@
+# 13 automotive tasks (times in ms), three criticality levels
+name,C,T,level
+radar,4,20,high
+crash_check,6,20,high
+brake,2,10,high
+steering,5,20,high
+abs,3,10,high
+lidar,8,40,mid
+lane_keeping,10,40,mid
+speed,4,20,mid
+cruise,6,40,mid
+navigation,10,80,low
+media,20,80,low
+climate,5,40,low
+logging,8,40,low

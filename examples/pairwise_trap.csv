@@ -1,0 +1,7 @@
+# every pair fits on its own (1 + 1 <= gcd = 2), and total utilization is 0.92,
+# yet all three cannot share one core: a takes every even slot and
+# b, c both need the odd slots, where they collide with each other.
+name,C,T
+a,1,2
+b,1,4
+c,1,6

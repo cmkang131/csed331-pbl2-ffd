@@ -1,0 +1,15 @@
+# same 13 tasks without the level rule
+name,C,T
+radar,4,20
+crash_check,6,20
+brake,2,10
+steering,5,20
+abs,3,10
+lidar,8,40
+lane_keeping,10,40
+speed,4,20
+cruise,6,40
+navigation,10,80
+media,20,80
+climate,5,40
+logging,8,40
