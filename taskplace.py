@@ -277,6 +277,47 @@ def fits(core: Core, t: Task, stats: Optional[dict] = None):
     return offs
 
 
+def improve(cores: list[Core], stats: Optional[dict] = None) -> list[Core]:
+    """Optional second pass after FFD: try to empty whole cores.
+
+    Take the least loaded core and move each of its tasks (longest runtime
+    first) into another core of the same level, fullest core first, using
+    the same exact fits() test. If every task finds a place, the core is
+    dropped and the pass starts again; if not, nothing changes and the next
+    least loaded core is tried. Stops when no core can be emptied.
+
+    Every move goes through fits(), so the result is always a valid
+    placement, and it never uses more cores than the input.
+    """
+    cores = [Core(c.level, list(c.tasks), list(c.offsets)) for c in cores]
+    removed = 0
+    while True:
+        for i in sorted(range(len(cores)), key=lambda k: cores[k].util):
+            work = [Core(c.level, list(c.tasks), list(c.offsets))
+                    for k, c in enumerate(cores) if k != i]
+            ok = True
+            for t in sorted(cores[i].tasks, key=lambda t: (-t.C, -t.util, t.name)):
+                for c in sorted((c for c in work if c.level == t.level),
+                                key=lambda c: -c.util):
+                    offs = fits(c, t)
+                    if offs is not None:
+                        c.tasks.append(t)
+                        c.offsets = offs
+                        break
+                else:
+                    ok = False
+                    break
+            if ok:
+                cores = work
+                removed += 1
+                break
+        else:
+            break
+    if stats is not None:
+        stats["emptied"] = removed
+    return cores
+
+
 # --------------------------------------------------------------------------
 # Lower bounds
 # --------------------------------------------------------------------------
@@ -337,11 +378,14 @@ def clique_bound(tasks: list[Task], node_limit: int = 200_000) -> tuple[int, lis
 def lower_bound(tasks: list[Task]) -> dict:
     """Cores of different levels are separate, so the bound is taken per
     level and summed: sum over levels of max(utilization bound, largest
-    incompatible group)."""
+    incompatible group). "per_level" lists both numbers for every level."""
+    from fractions import Fraction
     levels = sorted({t.level for t in tasks})
     total, ub_sum, cb_sum, members, exact = 0, 0, 0, [], True
+    per_level = []
     for lv in levels:
         ts = [t for t in tasks if t.level == lv]
+        u = sum(Fraction(t.C, t.T) for t in ts)
         ub = util_bound(ts)
         cb, mem, ex = clique_bound(ts)
         total += max(ub, cb)
@@ -349,8 +393,10 @@ def lower_bound(tasks: list[Task]) -> dict:
         cb_sum += cb
         members += mem
         exact &= ex
+        per_level.append({"level": lv, "tasks": len(ts), "utilization": round(float(u), 4),
+                          "util_bound": ub, "clique_bound": cb, "bound": max(ub, cb)})
     return {"util_bound": ub_sum, "clique_bound": cb_sum, "clique": members,
-            "clique_exact": exact, "lower_bound": total}
+            "clique_exact": exact, "lower_bound": total, "per_level": per_level}
 
 
 # --------------------------------------------------------------------------
@@ -395,6 +441,8 @@ def result_dict(tasks: list[Task], cores: list[Core], lb: dict, seconds: float) 
         "cores": len(cores),
         **lb,
         "gap": len(cores) - lb["lower_bound"],
+        "cores_per_level": {lv["level"]: sum(1 for c in cores if c.level == lv["level"])
+                            for lv in lb["per_level"]},
         "seconds": round(seconds, 4),
         "placement": [
             {"core": k, "level": c.level, "util": round(c.util, 4),
@@ -412,10 +460,17 @@ def print_result(res: dict) -> None:
                           for t in c["tasks"])
         print(f"core {c['core']}{lvl} util={c['util']:.2f}: {items}")
     exact = "" if res["clique_exact"] else " (search cut off)"
+    print()
+    print("level      tasks  utilization  util bound  incompatible group  bound  cores")
+    for lv in res["per_level"]:
+        name = lv["level"] or "-"
+        print(f"{name:<10} {lv['tasks']:>5}  {lv['utilization']:>11.2f}  {lv['util_bound']:>10}"
+              f"  {lv['clique_bound']:>18}  {lv['bound']:>5}  {res['cores_per_level'][lv['level']]:>5}")
     print(f"cores used      : {res['cores']}")
     print(f"lower bound     : {res['lower_bound']}  "
           f"(per level: utilization {res['util_bound']}, incompatible group {res['clique_bound']}{exact})")
-    print(f"gap to bound    : {res['gap']}")
+    print(f"gap to bound    : {res['gap']}"
+          + ("  -> optimal (no placement can use fewer cores)" if res["gap"] == 0 else ""))
 
 
 def main(argv=None) -> int:
@@ -425,13 +480,19 @@ def main(argv=None) -> int:
     ap.add_argument("--fit", choices=["first", "best"], default="first")
     ap.add_argument("--json", action="store_true", help="print result as JSON")
     ap.add_argument("--no-check", action="store_true", help="skip the simulation check")
+    ap.add_argument("--improve", action="store_true",
+                    help="after FFD, try to empty whole cores (slower, never worse)")
     args = ap.parse_args(argv)
 
     tasks = load_tasks(args.file)
     t0 = time.perf_counter()
     cores = ffd(tasks, order=args.order, fit=args.fit)
+    ffd_cores = len(cores)
+    if args.improve:
+        cores = improve(cores)
     secs = time.perf_counter() - t0
     res = result_dict(tasks, cores, lower_bound(tasks), secs)
+    res["ffd_cores"] = ffd_cores
 
     if not args.no_check:
         from checker import check_placement
@@ -441,6 +502,8 @@ def main(argv=None) -> int:
         print(json.dumps(res, indent=2))
     else:
         print_result(res)
+        if args.improve:
+            print(f"FFD alone       : {ffd_cores} cores, after emptying cores: {res['cores']}")
         if "check" in res:
             print(f"simulation check: {'ok' if res['check'] == 'ok' else res['check']}")
     return 0 if res.get("check", "ok") == "ok" else 1

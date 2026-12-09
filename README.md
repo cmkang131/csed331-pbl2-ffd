@@ -46,8 +46,8 @@ for three or more tasks, because the offsets have to be chosen together.
 - **Team decisions (class meetings 11/30, 12/2, 12/7, 12/9):** periods are
   fixed, tasks are never interrupted, each task stays on one core so only its
   start time has to be chosen, levels split the cores, linked tasks are left
-  out for now, and runtimes stay different (the 1 ms idea is supported too,
-  see the 400-task tables). All of these match this code.
+  out for now, and runtimes stay different (the team decided against setting
+  every runtime to 1 ms). All of these match this code.
 - **Pair rule vs. class discussion:** for runtimes of 1 the rule reduces to
   "collision iff `s_A - s_B` is a multiple of `gcd(T_A, T_B)`", which is the
   start-time test discussed on 12/9. Coprime periods (`gcd = 1`) can never
@@ -108,19 +108,57 @@ This test is exact: it says yes if and only if some offsets exist. A search
 that exceeds 20,000 nodes is treated as "does not fit", so a placement is
 only ever accepted after it has been verified.
 
+**Optional second pass: emptying cores (`--improve`).** FFD never moves a
+task once placed, so it can end with one nearly empty core. The second pass
+takes the least loaded core and tries to move each of its tasks (longest
+first) into another core of the same level, fullest first, with the same
+exact `fits` test. If all of them find a place, the core is dropped and the
+pass starts over; otherwise nothing changes and the next core is tried. It
+stops when no core can be emptied. Every move is checked by `fits`, so the
+result is always valid and never uses more cores than FFD alone.
+
 ## Lower bound
 
-Cores of different levels are separate, so for each level take the larger of
+Cores of different levels are separate, so the bound is computed for each
+level and the levels are added up. For one level, the bound is the larger of
+two numbers.
 
-1. **Utilization:** `ceil(sum C_i / T_i)`. Each core can be busy at most 100%
-   of the time.
-2. **Incompatible group:** the largest set of tasks in which every pair has
-   `C_A + C_B > gcd(T_A, T_B)`. Each of them needs its own core. Found with
-   Bron-Kerbosch (exact for these sizes; if it is cut off, the clique found so
-   far is still a valid bound).
+1. **Utilization bound:** `ceil(sum C_i / T_i)`.
+   *Proof.* Let `H = lcm(T_i)`. In every window of length `H`, task *i* runs
+   `H / T_i` jobs of length `C_i`, so `H * C_i / T_i` time in total. One core
+   can do at most `H` time of work in that window, so `m` cores need
+   `m * H >= H * sum C_i / T_i`, i.e. `m >= sum C_i / T_i`, and `m` is an
+   integer.
+2. **Incompatible-group bound:** the size of the largest set of tasks in which
+   every pair has `C_A + C_B > gcd(T_A, T_B)`.
+   *Proof.* By the pair rule, no two tasks of such a set can share a core for
+   any offsets, so each needs its own core. The largest set is found with
+   Bron-Kerbosch (if the search is cut off, the set found so far is still a
+   valid bound).
 
-and add these over the levels. FFD's result minus this bound is an upper
-limit on how far FFD is from the optimum.
+`taskplace.py` prints both numbers for every level next to the cores used:
+
+```
+level      tasks  utilization  util bound  incompatible group  bound  cores
+high         120        19.05          20                   2     20     20
+low          140        16.88          17                   2     17     17
+mid          140        17.87          18                   2     18     18
+cores used      : 55
+lower bound     : 55  (per level: utilization 55, incompatible group 6)
+gap to bound    : 0  -> optimal (no placement can use fewer cores)
+```
+
+(`examples/car400.csv` with `--improve`.) When the cores used equal the
+bound, the placement is optimal: no placement can use fewer. Otherwise the
+optimum lies between the bound and the cores used.
+
+**How tight is it?** For the car-like sets the utilization bound is the one
+that counts (incompatible groups have only 2 tasks, since runtimes are at
+most a quarter of the period). With the second pass, the placement reaches
+the bound in 9 of the 10 400-task sets (table below), so there the bound *is*
+the optimum. The bound can still be below the optimum: it ignores conflicts
+that only appear with three or more tasks, as in `pairwise_trap.csv` (bound
+1, optimum 2).
 
 ## Correctness and running time
 
@@ -137,7 +175,8 @@ limit on how far FFD is from the optimum.
   below a 100-task instance takes about half a second.
 - **Not always optimal.** FFD never moves a task to another core after
   placing it. On 50 random 9-task sets it matched the true optimum 49 times
-  and was one core over once.
+  and was one core over once. The second pass costs at most m rounds of
+  re-placing one core's tasks, each with the same `fits` test.
 
 ## Files
 
@@ -172,13 +211,14 @@ media,20,80,low
 ```bash
 python3 taskplace.py examples/car13.csv             # placement + bound + check
 python3 taskplace.py examples/car13.csv --json      # same, as JSON (for plots)
+python3 taskplace.py examples/car400.csv --improve  # FFD, then try to empty cores
 python3 taskplace.py file.csv --order util          # sort by utilization instead
 python3 taskplace.py file.csv --fit best            # best-fit instead of first-fit
 python3 gen.py -n 50 --seed 3 --levels high,mid,low > my.csv
 python3 gen.py --car --seed 2 > car.csv             # 400 car-like tasks, 3 levels
 python3 -m unittest discover -s tests -v
 python3 bench.py                                    # about 1-2 minutes
-python3 bench.py car400                             # 400-task tables, about 7 minutes
+python3 bench.py car400                             # 400-task table, about 3 minutes
 ```
 
 The exit code is 1 if the simulation check finds a problem.
@@ -213,7 +253,7 @@ input needs 6 cores.
 | `gcd_clash.csv` (periods 4 and 6, runtimes 2 and 2) | 2 | 2 |
 | `pairwise_trap.csv` | 2 | 1 (optimum is 2; the bound is not tight here) |
 | `random50.csv` | 10 | 10 |
-| `car400.csv` (400 tasks, 3 levels) | 56 | 55 |
+| `car400.csv` (400 tasks, 3 levels) | 56 (55 with `--improve`) | 55 |
 
 ### 400 car-like tasks
 
@@ -224,39 +264,25 @@ navigation, climate, ... 20/30/40 ms), runtimes up to 20-25% of the period.
 Periods stay at or below 40 ms, the scale discussed in class.
 `examples/car400.csv` is seed 1.
 
-| seed | cores | lower bound | gap | time (s) | searches cut off | check |
-|---|---|---|---|---|---|---|
-| 1 | 56 | 55 | 1 | 9.9 | 79 | ok |
-| 2 | 56 | 55 | 1 | 7.1 | 51 | ok |
-| 3 | 56 | 54 | 2 | 12.7 | 114 | ok |
-| 4 | 55 | 55 | 0 | 8.2 | 68 | ok |
-| 5 | 56 | 55 | 1 | 8.5 | 59 | ok |
-| 6 | 55 | 55 | 0 | 9.1 | 47 | ok |
-| 7 | 57 | 56 | 1 | 9.5 | 83 | ok |
-| 8 | 56 | 56 | 0 | 10.3 | 83 | ok |
-| 9 | 56 | 55 | 1 | 9.2 | 54 | ok |
-| 10 | 55 | 55 | 0 | 8.9 | 58 | ok |
+| seed | FFD | FFD + emptying | lower bound | optimum | FFD time (s) | total time (s) | check |
+|---|---|---|---|---|---|---|---|
+| 1 | 56 | 55 | 55 | 55 | 10.5 | 14.6 | ok |
+| 2 | 56 | 55 | 55 | 55 | 7.7 | 12.5 | ok |
+| 3 | 56 | 55 | 54 | 54 or 55 | 13.9 | 21.7 | ok |
+| 4 | 55 | 55 | 55 | 55 | 8.8 | 11.5 | ok |
+| 5 | 56 | 55 | 55 | 55 | 8.9 | 11.6 | ok |
+| 6 | 55 | 55 | 55 | 55 | 10.1 | 11.2 | ok |
+| 7 | 57 | 56 | 56 | 56 | 10.5 | 17.5 | ok |
+| 8 | 56 | 56 | 56 | 56 | 12.0 | 15.0 | ok |
+| 9 | 56 | 55 | 55 | 55 | 10.4 | 17.1 | ok |
+| 10 | 55 | 55 | 55 | 55 | 10.5 | 11.3 | ok |
 
-Same 10 sets with every runtime set to 1 ms (the simplification floated on 12/9):
-
-| seed | cores | lower bound | gap | time (s) | searches cut off | check |
-|---|---|---|---|---|---|---|
-| 1 | 28 | 28 | 0 | 46.3 | 125 | ok |
-| 2 | 28 | 27 | 1 | 35.7 | 123 | ok |
-| 3 | 28 | 27 | 1 | 40.7 | 129 | ok |
-| 4 | 29 | 28 | 1 | 29.7 | 158 | ok |
-| 5 | 29 | 28 | 1 | 21.2 | 125 | ok |
-| 6 | 28 | 27 | 1 | 33.9 | 139 | ok |
-| 7 | 30 | 29 | 1 | 40.8 | 140 | ok |
-| 8 | 29 | 27 | 2 | 27.5 | 142 | ok |
-| 9 | 29 | 29 | 0 | 27.0 | 145 | ok |
-| 10 | 29 | 28 | 1 | 34.4 | 111 | ok |
-
-Every placement passed the simulation check, and FFD is within 2 cores of
-the lower bound (at most 4% over) in all 20 sets. "Searches cut off" counts
-exact re-packs that hit the node limit and were treated as "does not fit";
-they can only cost cores, never correctness. With all runtimes at 1 ms the
-cores hold many more tasks each, so the exact search is slower.
+Every placement passed the simulation check. "Optimum" follows from the two
+sides: no placement can beat the bound, and the second pass found one that
+meets it, so in 9 sets the optimum is known exactly. FFD alone is optimal in
+4 of those 9 and one core over in the other 5. In set 3 the mid level has
+utilization 17.98, so 18 cores would have to be almost completely full; the
+best placement found uses 19 there, and whether 18 is possible is open.
 
 ### Random sets
 

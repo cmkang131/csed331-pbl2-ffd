@@ -9,7 +9,7 @@ sys.path.insert(0, ROOT)
 
 from checker import check_placement, core_overlaps  # noqa: E402
 from gen import generate  # noqa: E402
-from taskplace import (Task, assign_offsets, ffd, load_tasks,  # noqa: E402
+from taskplace import (Task, assign_offsets, ffd, improve, load_tasks,  # noqa: E402
                        lower_bound, pair_ok)
 from bench import optimum  # noqa: E402
 
@@ -92,6 +92,23 @@ class FFD(unittest.TestCase):
             opt = optimum(ts)
             self.assertGreaterEqual(opt, lower_bound(ts)["lower_bound"])
             self.assertLessEqual(len(ffd(ts)) - opt, 1)
+
+    def test_improve_valid_and_never_worse(self):
+        for seed in range(20):
+            for levels in (None, ["high", "low"]):
+                rows = generate(40, seed, levels=levels)
+                ts = [Task(r["name"], r["C"], r["T"], r["level"]) for r in rows]
+                cores = ffd(ts)
+                better = improve(cores)
+                self.assertEqual(check_placement(ts, better), [])
+                self.assertLessEqual(len(better), len(cores))
+                self.assertGreaterEqual(len(better), lower_bound(ts)["lower_bound"])
+
+    def test_bound_per_level_adds_up(self):
+        ts = ex("car13.csv")
+        lb = lower_bound(ts)
+        self.assertEqual(sum(lv["bound"] for lv in lb["per_level"]), lb["lower_bound"])
+        self.assertEqual({lv["level"] for lv in lb["per_level"]}, {"high", "mid", "low"})
 
     def test_bad_input(self):
         with self.assertRaises(ValueError):
