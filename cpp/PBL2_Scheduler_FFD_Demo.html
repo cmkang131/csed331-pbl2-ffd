@@ -1,0 +1,542 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PBL2 Core Scheduler — FFD Non-Preemptive Demo</title>
+<style>
+:root{font:15px system-ui;color:#182638;background:#edf2f6;--line:#d9e3ed;--ink:#233b50}
+*{box-sizing:border-box}
+body{margin:0}
+header{background:#14283c;color:white;padding:24px max(24px,calc((100% - 1200px)/2))}
+h1{margin:0;font-size:clamp(1.5rem,3.4vw,2.2rem);letter-spacing:-.04em}
+header p{margin:.4rem 0 0;color:#c3d4e3}
+main{max-width:1248px;margin:20px auto;padding:0 20px 32px;display:grid;grid-template-columns:minmax(360px,38%) minmax(0,1fr);gap:18px;align-items:start}
+.panel,details{background:white;border:1px solid var(--line);border-radius:14px;padding:18px}
+h2{margin:0 0 10px;font-size:1.12rem}
+h3{margin:14px 0 8px;font-size:.96rem;color:#334e68}
+.table-wrap{max-height:360px;overflow:auto;border:1px solid #edf2f6;border-radius:8px}
+table{width:100%;border-collapse:collapse;font-size:.86rem}
+th,td{text-align:left;padding:6px 8px;border-bottom:1px solid #edf2f6}
+thead th{position:sticky;top:0;background:#f7fafc;font-size:.75rem;color:#405974;z-index:2}
+td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+label{cursor:pointer}
+input[type=checkbox]{accent-color:#255e85}
+input[type=number]{width:78px;font:inherit;border:1px solid var(--line);border-radius:8px;padding:5px 8px}
+.controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:10px 0}
+button,select,textarea{font:inherit;border:1px solid var(--line);border-radius:8px;padding:6px 10px;background:white;color:var(--ink)}
+button{cursor:pointer;font-size:.88rem}
+button.primary{background:#225e86;color:white;border-color:#225e86}
+button.active{background:#14283c;color:white;border-color:#14283c}
+button:disabled{opacity:.55;cursor:default}
+.muted{color:#476077;font-size:.84rem}
+.badge{display:inline-block;padding:2px 8px;border-radius:999px;font-size:.76rem;font-weight:600;margin-left:6px}
+.badge.ok{background:#e3f5ea;color:#146c3a}
+.badge.bad{background:#fde7e7;color:#b42318}
+.badge.info{background:#e6f0fa;color:#184e77}
+.stat-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:8px;margin:10px 0 14px}
+.stat-card{background:#f7fafc;border:1px solid var(--line);border-radius:10px;padding:9px 11px}
+.stat-card .k{font-size:.73rem;color:#476077;text-transform:uppercase;letter-spacing:.03em}
+.stat-card .v{font-size:1.18rem;font-weight:700;margin-top:2px;font-variant-numeric:tabular-nums}
+.scroll{overflow:auto;max-height:540px;border:1px solid #edf2f6;border-radius:8px;padding:8px 10px}
+.chart{min-width:500px}
+.lane{display:grid;grid-template-columns:132px 1fr;align-items:center;gap:8px;margin:6px 0}
+.lane.compact{margin:3px 0}
+.track{height:34px;position:relative;border-radius:5px;background:repeating-linear-gradient(90deg,#edf2f6 0 calc(25% - 1px),#cbd9e5 calc(25% - 1px) 25%)}
+.lane.compact .track{height:24px}
+.segment{position:absolute;top:3px;bottom:3px;border-radius:4px;overflow:hidden;white-space:nowrap;font-size:11px;line-height:27px;color:#102135;text-indent:4px;border:1px solid rgba(16,33,53,.14)}
+.lane.compact .segment{top:2px;bottom:2px;font-size:10px;line-height:19px}
+.collision-block{position:absolute;top:0;bottom:0;background:repeating-linear-gradient(45deg,rgba(220,38,38,.75),rgba(220,38,38,.75) 4px,rgba(255,255,255,.75) 4px,rgba(255,255,255,.75) 8px);border:2px solid #b91c1c;z-index:5}
+.marker{position:absolute;top:0;bottom:0;width:2px;background:#14283c;pointer-events:none;z-index:6}
+.axis{display:flex;justify-content:space-between;color:#476077;font-size:.77rem}
+.timeline-controls{display:flex;gap:8px;align-items:center;margin-top:12px}
+.timeline-controls input{width:100%;min-width:40px}
+#clock{min-width:48px;font-variant-numeric:tabular-nums}
+#active,#order{padding-left:1.2rem;font-size:.86rem;max-height:220px;overflow:auto}
+details{grid-column:1/-1}
+summary{cursor:pointer;font-weight:650}
+textarea{width:100%;min-height:110px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.82rem}
+.bench-box{margin-top:14px}
+@media(max-width:860px){main{grid-template-columns:minmax(0,1fr)}}
+</style>
+
+<header>
+  <h1>Multicore Task Scheduler · FFD Live &amp; Large-Scale Demo</h1>
+  <p>CSED331 Algorithms PBL2 · Non-preemptive periodic model (12 fixed automotive tasks &amp; 50–1,000 random tasks)</p>
+</header>
+
+<main>
+  <section class="panel">
+    <h2>1. Workload preset</h2>
+    <div class="controls">
+      <button id="preset12" class="active">12 Fixed</button>
+      <button id="preset50">Random 50</button>
+      <button id="preset100">Random 100</button>
+      <button id="preset200">Random 200</button>
+      <button id="preset500">Random 500</button>
+    </div>
+    <div class="controls">
+      <label>N <input id="customN" type="number" min="1" max="1000" value="100"></label>
+      <label>Seed <input id="customSeed" type="number" min="1" max="999999" value="1001"></label>
+      <button id="genCustom" class="primary">Generate &amp; Run</button>
+    </div>
+    <p class="muted">Random spec (Dec 12): T ∈ {5, 10, 20, 40}, C ∈ [1, ⌊0.3T⌋], Level ∈ {High, Mid, Low}</p>
+
+    <h3>Task list <span id="count" class="muted"></span></h3>
+    <div class="controls">
+      <button id="all">Select all</button>
+      <button id="none">Clear</button>
+      <button id="highOnly">High only</button>
+      <button class="primary" id="run">Run FFD</button>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Task</th>
+            <th scope="col">Level</th>
+            <th scope="col" class="num">C (ms)</th>
+            <th scope="col" class="num">T (ms)</th>
+          </tr>
+        </thead>
+        <tbody id="catalog"></tbody>
+      </table>
+    </div>
+
+    <div class="bench-box">
+      <h3>Scale benchmark (Experiment 3)</h3>
+      <div class="controls">
+        <button id="runBench" class="primary">Run 50 / 100 / 200 / 500</button>
+        <span id="benchStatus" class="muted"></span>
+      </div>
+      <div class="table-wrap" id="benchWrap" style="display:none">
+        <table>
+          <thead>
+            <tr>
+              <th>n</th>
+              <th class="num">Cores</th>
+              <th class="num">LB</th>
+              <th class="num">Ratio</th>
+              <th class="num">Max U</th>
+              <th class="num">Time</th>
+              <th class="num">Valid</th>
+            </tr>
+          </thead>
+          <tbody id="benchBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>2. Core timeline (40 ms hyperperiod)</h2>
+    <p class="muted" id="status" role="status"></p>
+    <div class="stat-grid" id="stats"></div>
+
+    <div class="controls">
+      <span class="muted">Filter cores:</span>
+      <button class="lvl-btn active" data-lvl="ALL">All</button>
+      <button class="lvl-btn" data-lvl="High">High</button>
+      <button class="lvl-btn" data-lvl="Mid">Mid</button>
+      <button class="lvl-btn" data-lvl="Low">Low</button>
+      <span id="filterNote" class="muted"></span>
+    </div>
+
+    <div class="scroll"><div id="lanes" class="chart"></div></div>
+
+    <div class="timeline-controls">
+      <input id="time" type="range" min="0" max="40" value="0" step="1" aria-label="Simulation time in milliseconds" disabled>
+      <output id="clock" for="time">0 ms</output>
+    </div>
+
+    <h3>Active at cursor</h3>
+    <ul id="active"></ul>
+
+    <h3>Core assignments &amp; offsets</h3>
+    <ol id="order"></ol>
+  </section>
+
+  <details>
+    <summary>Load external JSON plan (e.g., C++ <code>case12_plan.json</code>) or inspect / download plan JSON</summary>
+    <p class="muted">Paste JSON from C++ (<code>./ffd_scheduler --case12 --json-out case12_plan.json</code>) or upload a <code>.json</code> file to verify &amp; visualize it.</p>
+    <textarea id="jsonBox" spellcheck="false"></textarea>
+    <div class="controls">
+      <button class="primary" id="loadJson">Render pasted JSON</button>
+      <button id="downloadJson">Download current JSON</button>
+      <input type="file" id="fileInput" accept=".json,application/json">
+    </div>
+  </details>
+</main>
+
+<script src="ffd_heuristic.js"></script>
+<script>
+const horizonMs = 40;
+const FIXED_12 = [
+  ["brake",       "Brake",         "High",  1,  5],
+  ["wheel_speed", "Wheel speed",   "High",  1,  5],
+  ["steering",    "Steering",      "High",  2, 10],
+  ["radar",       "Radar",         "High",  6, 20],
+  ["crash_check", "Crash check",   "High",  2, 20],
+  ["camera",      "Camera",        "High", 12, 40],
+  ["car_network", "Car network",   "Mid",   1,  5],
+  ["battery",     "Battery check", "Mid",   4, 20],
+  ["tire",        "Tire check",    "Mid",   4, 40],
+  ["music",       "Music",         "Low",   4, 10],
+  ["map",         "Map",           "Low",   8, 20],
+  ["log_save",    "Log save",      "Low",   6, 40]
+].map(([id, name, level, runtimeMs, periodMs]) => ({ id, name, level, runtimeMs, periodMs }));
+
+const FIXED_COLORS = [
+  "#f8a8a0","#bbbcfa","#97c9f5","#81d4c2","#f8ce82","#b5a3e6",
+  "#9cd9e9","#bbd992","#f5b8d5","#a4c4fa","#90dad2","#d7bfa1"
+];
+
+let currentCatalog = [...FIXED_12];
+let taskById = new Map();
+let colorById = new Map();
+let taskInputs = [];
+let fullSchedule = [];
+let lastPlan = null;
+let activeLevelFilter = "ALL";
+let currentLabel = "12 Fixed Automotive Tasks";
+
+const ui = Object.fromEntries(
+  ["preset12","preset50","preset100","preset200","preset500","customN","customSeed","genCustom",
+   "all","none","highOnly","run","count","catalog","runBench","benchStatus","benchWrap","benchBody",
+   "status","stats","filterNote","lanes","time","clock","active","order","jsonBox","loadJson","downloadJson","fileInput"]
+    .map(id => [id, document.getElementById(id)])
+);
+
+function node(tag, text, className) {
+  const el = document.createElement(tag);
+  if (text !== undefined) el.textContent = text;
+  if (className) el.className = className;
+  return el;
+}
+
+function generateRandomTasks(n, seedVal) {
+  const periods = [5, 10, 20, 40];
+  const levels = ["High", "Mid", "Low"];
+  let s = (Number(seedVal) >>> 0) || 1001;
+  const rand = () => {
+    s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const T = periods[Math.floor(rand() * 4)];
+    const maxC = Math.max(1, Math.floor(T * 0.3));
+    const C = 1 + Math.floor(rand() * maxC);
+    const level = levels[Math.floor(rand() * 3)];
+    out.push({ id: `t${i + 1}`, name: `T${i + 1}`, level, runtimeMs: C, periodMs: T });
+  }
+  return out;
+}
+
+function taskColor(index, total) {
+  if (total <= FIXED_COLORS.length) return FIXED_COLORS[index];
+  const hue = (index * 137.508) % 360;
+  return `hsl(${hue.toFixed(0)}, 68%, 80%)`;
+}
+
+function setCatalog(tasks, label, activeBtnId) {
+  currentCatalog = tasks;
+  currentLabel = label;
+  taskById = new Map(tasks.map(t => [t.id, t]));
+  colorById = new Map(tasks.map((t, i) => [t.id, taskColor(i, tasks.length)]));
+
+  ["preset12","preset50","preset100","preset200","preset500"].forEach(id => {
+    ui[id].classList.toggle("active", id === activeBtnId);
+  });
+
+  ui.catalog.replaceChildren();
+  taskInputs = tasks.map(task => {
+    const row = node("tr");
+    const lbl = node("label");
+    const cb = node("input");
+    cb.type = "checkbox";
+    cb.checked = true;
+    cb.addEventListener("change", updateCount);
+    lbl.append(cb, " " + task.name);
+    const cell = node("td");
+    cell.append(lbl);
+    row.append(cell, node("td", task.level), node("td", task.runtimeMs, "num"), node("td", task.periodMs, "num"));
+    ui.catalog.append(row);
+    return cb;
+  });
+  updateCount();
+}
+
+function selectedTasks() {
+  return currentCatalog.filter((_, i) => taskInputs[i].checked);
+}
+
+function updateCount() {
+  const n = selectedTasks().length;
+  ui.count.textContent = `(${n} / ${currentCatalog.length} selected)`;
+  ui.run.disabled = n === 0;
+}
+
+function simulateOffsets(plan, tasks, horizon) {
+  const byId = new Map(tasks.map(t => [t.id, t]));
+  return plan.cores.map(core => {
+    const coreTasks = core.taskIds.map(id => byId.get(id)).filter(Boolean);
+    const segments = [];
+    const slotOwners = Array.from({ length: horizon }, () => []);
+
+    for (const task of coreTasks) {
+      const s = core.offsets[task.id];
+      for (let k = 0; s + k * task.periodMs < horizon; k++) {
+        const start = s + k * task.periodMs;
+        const end = start + task.runtimeMs;
+        if (end <= horizon) {
+          segments.push({ taskId: task.id, start, end, offset: s });
+        } else {
+          segments.push({ taskId: task.id, start, end: horizon, offset: s });
+          segments.push({ taskId: task.id, start: 0, end: end - horizon, offset: s });
+        }
+        for (let t = start; t < end; t++) {
+          slotOwners[t % horizon].push(task.id);
+        }
+      }
+    }
+
+    const collisions = [];
+    for (let t = 0; t < horizon; t++) {
+      if (slotOwners[t].length > 1) collisions.push({ time: t, taskIds: slotOwners[t] });
+    }
+    const util = coreTasks.reduce((acc, t) => acc + t.runtimeMs / t.periodMs, 0);
+    return {
+      id: core.id,
+      level: coreTasks[0]?.level || core.level || "",
+      util,
+      tasks: coreTasks,
+      offsets: core.offsets,
+      segments,
+      collisions
+    };
+  });
+}
+
+function filteredSchedule() {
+  return activeLevelFilter === "ALL"
+    ? fullSchedule
+    : fullSchedule.filter(c => c.level === activeLevelFilter);
+}
+
+function showTime() {
+  const time = Number(ui.time.value);
+  ui.clock.textContent = time + " ms";
+  ui.lanes.querySelectorAll(".marker").forEach(m => { m.style.left = (time / horizonMs) * 100 + "%"; });
+  const visible = filteredSchedule();
+  const limit = 25;
+  const items = visible.slice(0, limit).map(core => {
+    const segs = core.segments.filter(b => b.start <= time && time < b.end);
+    const label = segs.length
+      ? segs.map(b => taskById.get(b.taskId)?.name || b.taskId).join(" + COLLISION: ")
+      : (time === horizonMs ? "End of window" : "Idle");
+    return node("li", `Core ${core.id} [${core.level}] · ${label}`);
+  });
+  if (visible.length > limit) {
+    items.push(node("li", `… and ${visible.length - limit} more cores (use level filter to narrow)`));
+  }
+  ui.active.replaceChildren(...items);
+}
+
+function renderLanes() {
+  const visible = filteredSchedule();
+  const compact = visible.length > 12;
+  ui.filterNote.textContent = `Showing ${visible.length} of ${fullSchedule.length} cores`;
+  ui.lanes.replaceChildren();
+
+  const axisRow = node("div", undefined, "lane");
+  const axis = node("div", undefined, "axis");
+  [0, 10, 20, 30, 40].forEach(t => axis.append(node("span", t === horizonMs ? t + " ms" : t)));
+  axisRow.append(node("span"), axis);
+  ui.lanes.append(axisRow);
+
+  const frag = document.createDocumentFragment();
+  for (const core of visible) {
+    const lane = node("div", undefined, compact ? "lane compact" : "lane");
+    const track = node("div", undefined, "track");
+    for (const seg of core.segments) {
+      const task = taskById.get(seg.taskId);
+      const showLabel = (seg.end - seg.start) >= (compact ? 4 : 3);
+      const block = node("div", showLabel ? task.name : "", "segment");
+      block.title = `${task.name} (offset=${seg.offset}, C=${task.runtimeMs}, T=${task.periodMs}) · ${seg.start}–${seg.end} ms`;
+      block.style.backgroundColor = colorById.get(task.id);
+      block.style.left = (seg.start / horizonMs) * 100 + "%";
+      block.style.width = ((seg.end - seg.start) / horizonMs) * 100 + "%";
+      track.append(block);
+    }
+    for (const col of core.collisions) {
+      const cb = node("div", "", "collision-block");
+      cb.title = `COLLISION at ${col.time} ms: ${col.taskIds.join(" & ")}`;
+      cb.style.left = (col.time / horizonMs) * 100 + "%";
+      cb.style.width = (1 / horizonMs) * 100 + "%";
+      track.append(cb);
+    }
+    track.append(node("div", undefined, "marker"));
+    const labelEl = node("div");
+    labelEl.innerHTML = `<strong>Core ${core.id}</strong> <span class="muted">${core.level} ${(core.util * 100).toFixed(0)}%</span>`;
+    lane.append(labelEl, track);
+    frag.append(lane);
+  }
+  ui.lanes.append(frag);
+
+  ui.order.replaceChildren(...visible.map(core => {
+    const desc = core.tasks.map(t => `${t.name}(s=${core.offsets[t.id]},C=${t.runtimeMs},T=${t.periodMs})`).join(", ");
+    return node("li", `Core ${core.id} [${core.level}, ${(core.util * 100).toFixed(0)}%]: ${desc}`);
+  }));
+  showTime();
+}
+
+function renderSchedule(label, plan, tasks) {
+  lastPlan = plan;
+  fullSchedule = simulateOffsets(plan, tasks, horizonMs);
+
+  const totalCollisions = fullSchedule.reduce((acc, c) => acc + c.collisions.length, 0);
+  const maxUtil = Math.max(...fullSchedule.map(c => c.util), 0);
+  const lb = plan.meta?.lowerBound ?? window.ffdTools.lowerBound(tasks).lowerBound;
+  const utilLb = plan.meta?.utilBound ?? window.ffdTools.lowerBound(tasks).utilBound;
+  const cliqueLb = plan.meta?.cliqueBound ?? window.ffdTools.lowerBound(tasks).cliqueBound;
+  const gap = fullSchedule.length - lb;
+  const ratio = lb > 0 ? (fullSchedule.length / lb).toFixed(4) : "1.0000";
+  const timeMs = plan.meta?.timeMs !== undefined ? `${plan.meta.timeMs} ms` : "external";
+
+  ui.status.innerHTML = `${label} · <strong>${tasks.length} tasks</strong>` +
+    `<span class="badge ${totalCollisions === 0 ? "ok" : "bad"}">${totalCollisions === 0 ? "0 collisions (VALID)" : totalCollisions + " collisions!"}</span>` +
+    (gap === 0 ? `<span class="badge info">OPTIMAL (gap = 0)</span>` : "");
+
+  ui.stats.innerHTML = `
+    <div class="stat-card"><div class="k">Cores Used</div><div class="v">${fullSchedule.length}</div></div>
+    <div class="stat-card"><div class="k">Lower Bound</div><div class="v">${lb} <span class="muted">(u=${utilLb}, c=${cliqueLb})</span></div></div>
+    <div class="stat-card"><div class="k">Cores / LB</div><div class="v">${ratio}</div></div>
+    <div class="stat-card"><div class="k">Max Core Util</div><div class="v">${(maxUtil * 100).toFixed(0)}%</div></div>
+    <div class="stat-card"><div class="k">FFD Time</div><div class="v">${timeMs}</div></div>
+  `;
+
+  if (tasks.length <= 60) {
+    ui.jsonBox.value = JSON.stringify({ cores: plan.cores }, null, 2);
+  } else {
+    ui.jsonBox.value = `// ${fullSchedule.length} cores for ${tasks.length} tasks (click "Download current JSON" to save full file)\n` +
+      JSON.stringify({ cores: plan.cores.slice(0, 3) }, null, 2) + "\n// ... truncated preview";
+  }
+
+  ui.time.disabled = false;
+  renderLanes();
+}
+
+function runFFD() {
+  const tasks = selectedTasks();
+  if (!tasks.length) return;
+  ui.status.textContent = `Running FFD on ${tasks.length} tasks…`;
+  setTimeout(() => {
+    try {
+      const plan = window.schedulers.heuristic({ tasks, linkedTasks: [] });
+      renderSchedule(`FFD Heuristic (${currentLabel})`, plan, tasks);
+    } catch (err) {
+      ui.status.textContent = "Error: " + err.message;
+    }
+  }, 15);
+}
+
+function runScaleBench() {
+  const seed = Number(ui.customSeed.value) || 1001;
+  ui.benchStatus.textContent = "Running 50, 100, 200, 500…";
+  ui.benchWrap.style.display = "block";
+  ui.benchBody.replaceChildren();
+
+  const sizes = [50, 100, 200, 500];
+  let idx = 0;
+  function step() {
+    if (idx >= sizes.length) {
+      ui.benchStatus.textContent = `Done (seed=${seed})`;
+      return;
+    }
+    const n = sizes[idx++];
+    const tasks = generateRandomTasks(n, seed);
+    const plan = window.schedulers.heuristic({ tasks, linkedTasks: [] });
+    const chk = window.ffdTools.checkPlan(tasks, plan);
+    const lb = plan.meta.lowerBound;
+    const ratio = (plan.cores.length / lb).toFixed(4);
+    const tr = node("tr");
+    tr.innerHTML =
+      `<td><strong>${n}</strong></td>` +
+      `<td class="num">${plan.cores.length}</td>` +
+      `<td class="num">${lb}</td>` +
+      `<td class="num">${ratio}</td>` +
+      `<td class="num">${(plan.meta.maxUtil * 100).toFixed(0)}%</td>` +
+      `<td class="num">${plan.meta.timeMs.toFixed(1)} ms</td>` +
+      `<td class="num">${chk.valid ? "OK (0)" : "FAIL"}</td>`;
+    ui.benchBody.append(tr);
+    setTimeout(step, 20);
+  }
+  setTimeout(step, 20);
+}
+
+ui.preset12.onclick = () => { setCatalog([...FIXED_12], "12 Fixed Automotive", "preset12"); runFFD(); };
+ui.preset50.onclick = () => { ui.customN.value = 50; setCatalog(generateRandomTasks(50, ui.customSeed.value), `Random 50 (seed ${ui.customSeed.value})`, "preset50"); runFFD(); };
+ui.preset100.onclick = () => { ui.customN.value = 100; setCatalog(generateRandomTasks(100, ui.customSeed.value), `Random 100 (seed ${ui.customSeed.value})`, "preset100"); runFFD(); };
+ui.preset200.onclick = () => { ui.customN.value = 200; setCatalog(generateRandomTasks(200, ui.customSeed.value), `Random 200 (seed ${ui.customSeed.value})`, "preset200"); runFFD(); };
+ui.preset500.onclick = () => { ui.customN.value = 500; setCatalog(generateRandomTasks(500, ui.customSeed.value), `Random 500 (seed ${ui.customSeed.value})`, "preset500"); runFFD(); };
+ui.genCustom.onclick = () => {
+  const n = Math.max(1, Math.min(1000, Number(ui.customN.value) || 100));
+  const seed = Number(ui.customSeed.value) || 1001;
+  ui.customN.value = n;
+  setCatalog(generateRandomTasks(n, seed), `Random ${n} (seed ${seed})`, "");
+  runFFD();
+};
+
+ui.all.onclick = () => { taskInputs.forEach(b => { b.checked = true; }); updateCount(); runFFD(); };
+ui.none.onclick = () => { taskInputs.forEach(b => { b.checked = false; }); updateCount(); };
+ui.highOnly.onclick = () => { taskInputs.forEach((b, i) => { b.checked = currentCatalog[i].level === "High"; }); updateCount(); runFFD(); };
+ui.run.onclick = runFFD;
+ui.runBench.onclick = runScaleBench;
+ui.time.oninput = showTime;
+
+document.querySelectorAll(".lvl-btn").forEach(btn => {
+  btn.onclick = () => {
+    activeLevelFilter = btn.dataset.lvl;
+    document.querySelectorAll(".lvl-btn").forEach(b => b.classList.toggle("active", b === btn));
+    renderLanes();
+  };
+});
+
+ui.loadJson.onclick = () => {
+  try {
+    const plan = JSON.parse(ui.jsonBox.value);
+    const planIds = new Set(plan.cores.flatMap(c => c.taskIds));
+    // If all IDs match FIXED_12, switch catalog to FIXED_12 automatically.
+    const fixedIds = new Set(FIXED_12.map(t => t.id));
+    if ([...planIds].every(id => fixedIds.has(id))) {
+      setCatalog([...FIXED_12], "External JSON (12 Fixed)", "preset12");
+    }
+    taskInputs.forEach((b, i) => { b.checked = planIds.has(currentCatalog[i].id); });
+    updateCount();
+    renderSchedule("Loaded external JSON plan", plan, selectedTasks());
+  } catch (err) {
+    ui.status.textContent = "Invalid JSON plan: " + err.message;
+  }
+};
+
+ui.downloadJson.onclick = () => {
+  if (!lastPlan) return;
+  const blob = new Blob([JSON.stringify({ cores: lastPlan.cores }, null, 2)], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `ffd_plan_${selectedTasks().length}_tasks.json`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+};
+
+ui.fileInput.onchange = async (e) => {
+  const file = e.target.files?.[0];
+  if (!file) return;
+  ui.jsonBox.value = await file.text();
+  ui.loadJson.click();
+};
+
+setCatalog([...FIXED_12], "12 Fixed Automotive", "preset12");
+runFFD();
+</script>
+</html>

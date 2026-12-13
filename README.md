@@ -4,7 +4,11 @@ CSED331 PBL2, Team 8. This part is the **near-best answer**: a fast greedy
 algorithm that places periodic tasks on as few cores as possible, plus an
 independent checker and lower bounds to measure how close it gets.
 
-Pure Python 3.9+, standard library only.
+Pure Python 3.9+ (root directory) and **C++17 / JavaScript** ([`cpp/`](cpp/README.md)), zero external dependencies.
+
+- **C++17 experiments**: `cpp/scheduler.hpp`, `cpp/ffd.cpp` (`heuristic`, `lowerBound`, `checkPlan`)
+- **Visualizer JS plugin**: `cpp/ffd_heuristic.js` (`window.schedulers.heuristic` with per-task `offsets`)
+- **Interactive live demo**: `cpp/PBL2_Scheduler_FFD_Demo.html` (12 fixed tasks & 50–1,000 random tasks)
 
 ## Problem
 

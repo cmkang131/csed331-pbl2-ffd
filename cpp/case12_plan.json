@@ -1,0 +1,39 @@
+{
+  "cores": [
+    {
+      "id": "1",
+      "level": "High",
+      "utilization": 0.7000,
+      "taskIds": ["camera", "radar", "crash_check"],
+      "offsets": { "camera": 0, "radar": 12, "crash_check": 18 }
+    },
+    {
+      "id": "2",
+      "level": "High",
+      "utilization": 0.6000,
+      "taskIds": ["steering", "brake", "wheel_speed"],
+      "offsets": { "steering": 0, "brake": 2, "wheel_speed": 3 }
+    },
+    {
+      "id": "3",
+      "level": "Mid",
+      "utilization": 0.5000,
+      "taskIds": ["battery", "tire", "car_network"],
+      "offsets": { "battery": 1, "tire": 6, "car_network": 0 }
+    },
+    {
+      "id": "4",
+      "level": "Low",
+      "utilization": 0.5500,
+      "taskIds": ["map", "log_save"],
+      "offsets": { "map": 0, "log_save": 8 }
+    },
+    {
+      "id": "5",
+      "level": "Low",
+      "utilization": 0.4000,
+      "taskIds": ["music"],
+      "offsets": { "music": 0 }
+    }
+  ]
+}
